@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>WatchTogether — Netflix-style</title>
+  <style>
+    /* Netflix-style dark UI (simple) */
+    :root{
+      --bg:#141414; --card:#1f1f1f; --muted:#9b9b9b; --accent:#e50914; --glass: rgba(255,255,255,0.03);
+    }
+    html,body{height:100%;margin:0;background:linear-gradient(180deg,#0f0f0f 0%, #141414 100%);font-family:Inter,system-ui,Arial,sans-serif;color:#fff}
+    .wrap{max-width:1100px;margin:28px auto;padding:20px;}
+    .top{display:flex;align-items:center;justify-content:space-between;gap:16px}
+    h1{margin:0;font-size:20px;letter-spacing:0.4px}
+    .sub{color:var(--muted);font-size:13px}
+    .card{background:var(--card);border-radius:10px;padding:12px;box-shadow:0 6px 18px rgba(0,0,0,0.6);border:1px solid rgba(255,255,255,0.03)}
+    .grid{display:grid;grid-template-columns:2fr 1fr;gap:16px;margin-top:16px}
+    .player-area{display:flex;flex-direction:column;gap:12px}
+    .controls{display:flex;gap:8px;align-items:center}
+    input[type=text]{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:10px;border-radius:8px;color:#fff;width:100%}
+    button{background:var(--accent);border:none;color:#fff;padding:9px 12px;border-radius:8px;cursor:pointer;font-weight:600}
+    button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:#fff}
+    .video-wrap{background:#000;border-radius:8px;overflow:hidden;height:420px;display:flex;align-items:center;justify-content:center}
+    video#mp4player{width:100%;height:100%;object-fit:cover}
+    iframe.yt{width:100%;height:100%;border:0}
+    .chat{display:flex;flex-direction:column;gap:10px;height:300px}
+    .chat-log{flex:1;background:var(--glass);padding:10px;border-radius:8px;overflow:auto}
+    .chat-input{display:flex;gap:8px}
+    .chat-input input{flex:1;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:#fff}
+    .side .box{margin-bottom:12px}
+    .mini-reactions{display:flex;gap:8px;margin-top:12px}
+    video.reaction{width:120px;height:70px;object-fit:cover;border-radius:6px;background:#000;border:1px solid rgba(255,255,255,0.02)}
+    .status{font-size:13px;color:var(--muted)}
+    .top-actions{display:flex;gap:8px;align-items:center}
+    .link{background:#0b0b0b;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.02);font-size:13px}
+    .hint{font-size:12px;color:var(--muted);margin-top:8px}
+    /* small screen */
+    @media (max-width:900px){ .grid{grid-template-columns:1fr} .mini-reactions{overflow:auto} }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h1>WatchTogether</h1>
+        <div class="sub">Netflix-style movie nights — chat & camera reactions</div>
+      </div>
+      <div class="top-actions">
+        <div class="status" id="status">Offline</div>
+        <div style="width:10px"></div>
+        <button id="createBtn">Create room</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <!-- Left: player + chat -->
+      <div>
+        <div class="card player-area">
+          <div style="display:flex;gap:8px;">
+            <input id="videoUrl" type="text" placeholder="MP4 URL or YouTube link (example: https://www.youtube.com/watch?v=XYZ)" />
+            <button id="loadBtn" class="ghost">Load</button>
+            <button id="playBtn">Play</button>
+            <button id="pauseBtn" class="ghost">Pause</button>
+            <button id="copyLink" class="ghost">Copy link</button>
+          </div>
+
+          <div class="video-wrap card" id="playerCard">
+            <!-- if mp4 -->
+            <video id="mp4player" controls style="display:none"></video>
+            <!-- if youtube -->
+            <div id="ytplayer" style="width:100%;height:100%;display:none"></div>
+            <div id="emptyHint" style="color:var(--muted)">Load an MP4 URL or paste a YouTube link and click Load.</div>
+          </div>
+
+          <div class="card chat">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div><strong>Chat</strong></div>
+              <div class="hint">Host controls playback. Seek/play syncs to guest.</div>
+            </div>
+            <div class="chat-log" id="chatLog"></div>
+            <div class="chat-input">
+              <input id="chatInput" placeholder="Say something..." />
+              <button id="sendChat">Send</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- reaction strip -->
+        <div class="mini-reactions" id="reactionStrip">
+          <video id="localMini" class="reaction" autoplay muted playsinline></video>
+          <video id="remoteMini" class="reaction" autoplay playsinline></video>
+        </div>
+      </div>
+
+      <!-- Right: side controls -->
+      <div class="side">
+        <div class="card box">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div><strong>Room</strong></div>
+            <div id="roomIdDisplay" class="link">(no room)</div>
+          </div>
+          <div class="hint">Create a room and share the link. Open link to join.</div>
+        </div>
+
+        <div class="card box">
+          <div style="margin-bottom:8px"><strong>Camera & mic</strong></div>
+          <div style="display:flex;gap:8px">
+            <button id="startCam" class="ghost">Enable camera</button>
+            <button id="stopCam" class="ghost">Turn off</button>
+          </div>
+          <div style="margin-top:8px">
+            <div style="font-size:12px;color:var(--muted)">Local preview</div>
+            <video id="localPreview" style="width:100%;height:140px;border-radius:8px;margin-top:8px;background:#000" autoplay muted playsinline></video>
+          </div>
+        </div>
+
+        <div class="card box">
+          <div><strong>Quick actions</strong></div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+            <button id="loadSample" class="ghost">Load sample MP4</button>
+            <button id="clearChat" class="ghost">Clear chat</button>
+            <button id="leaveBtn" class="ghost">Leave room</button>
+          </div>
+          <div class="hint">You'll need a small Node signaling server. See instructions below.</div>
+        </div>
+
+        <div class="card box">
+          <div style="font-size:12px;color:var(--muted)"><strong>How to run</strong></div>
+          <ol style="font-size:13px;color:var(--muted);padding-left:16px;margin:8px 0 0 0">
+            <li>Run `node server.js` in the same machine (server listens on ws://localhost:8080)</li>
+            <li>Open this file with Go Live or a static host</li>
+            <li>Create room → share link</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+
+    <div style="max-width:1100px;margin:18px auto;color:var(--muted);font-size:13px">
+      <strong>Note:</strong> The signaling server is required for WebRTC handshake only. The actual video/audio flows peer-to-peer. Use legally-obtained content only.
+    </div>
+  </div>
+
+<script>
+/* ------------------ Simple WatchTogether (single-file) ------------------
+   - Uses a WebSocket signaling server at ws://localhost:8080 (see server.js)
+   - Supports MP4 and YouTube (IFrame API) playback. Host sends sync events via DataChannel.
+   - Minimal but functional: chat, camera, reactions, play/pause/seek sync.
+-------------------------------------------------------------------------*/
+
+const SIGNALING = 'ws://localhost:8080'; // change if your server is elsewhere
+let ws;
+let roomId = '';
+let localStream = null;
+let pc = null;
+let dc = null; // data channel
+let isHost = false; // offerer creator
+let remoteStream = null;
+let youtubePlayer = null;
+let usingYouTube = false; // whether current video is youtube
+
+// UI refs
+const statusEl = document.getElementById('status');
+const createBtn = document.getElementById('createBtn');
+const roomIdDisplay = document.getElementById('roomIdDisplay');
+const copyLinkBtn = document.getElementById('copyLink');
+const loadBtn = document.getElementById('loadBtn');
+const videoUrlInput = document.getElementById('videoUrl');
+const mp4player = document.getElementById('mp4player');
+const ytContainer = document.getElementById('ytplayer');
+const emptyHint = document.getElementById('emptyHint');
+const playBtn = document.getElementById('playBtn');
+const pauseBtn = document.getElementById('pauseBtn');
+const chatLog = document.getElementById('chatLog');
+const chatInput = document.getElementById('chatInput');
+const sendChat = document.getElementById('sendChat');
+const startCam = document.getElementById('startCam');
+const stopCam = document.getElementById('stopCam');
+const localPreview = document.getElementById('localPreview');
+const localMini = document.getElementById('localMini');
+const remoteMini = document.getElementById('remoteMini');
+const loadSample = document.getElementById('loadSample');
+const clearChat = document.getElementById('clearChat');
+const leaveBtn = document.getElementById('leaveBtn');
+
+// helper logger
+function logChat(from, text){ const d = document.createElement('div'); d.innerHTML = '<strong>'+from+':</strong> '+escapeHtml(text); chatLog.appendChild(d); chatLog.scrollTop = chatLog.scrollHeight; }
+function escapeHtml(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// WebSocket connect
+function connectWS() {
+  ws = new WebSocket(SIGNALING);
+  ws.onopen = ()=>{ statusEl.textContent='Signaling connected'; statusEl.style.color='#8ef58e'; if(roomId) ws.send(JSON.stringify({type:'join',room:roomId})); };
+  ws.onmessage = async (ev)=>{ const msg = JSON.parse(ev.data); await handleSignal(msg); };
+  ws.onclose = ()=>{ statusEl.textContent='Offline'; statusEl.style.color=''; };
+  ws.onerror = (e)=>{ console.warn('WS err',e); };
+}
+
+// handle signaling messages
+async function handleSignal(msg){
+  if(msg.type === 'peers'){ // initial response with existing peer count
+    const count = msg.count || 0;
+    if(count > 0){ // room had someone -> we are joining, let others know we're ready
+      console.log('room has peers, sending ready');
+      ws.send(JSON.stringify({type:'ready', room: roomId}));
+    }
+  } else if(msg.type === 'peer-ready'){ // other peer notified they're ready -> if we were there earlier, create offer
+    if(!pc){
+      await ensureLocalMedia();
+      pc = createPeer();
+      // create datachannel (offerer)
+      dc = pc.createDataChannel('sync');
+      setupDataChannel(dc);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      ws.send(JSON.stringify({type:'offer', room:roomId, offer:offer}));
+    }
+  } else if(msg.type === 'offer'){
+    // the new joiner (we are the one that joined recently) will receive offer if we weren't the creator
+    await ensureLocalMedia();
+    pc = createPeer();
+    await pc.setRemoteDescription(msg.offer);
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    ws.send(JSON.stringify({type:'answer', room:roomId, answer:answer}));
+  } else if(msg.type === 'answer'){
+    await pc.setRemoteDescription(msg.answer);
+  } else if(msg.type === 'ice'){
+    try{ await pc.addIceCandidate(msg.candidate); }catch(e){console.warn(e)}
+  } else if(msg.type === 'peer-left'){
+    logChat('System','Partner left the room');
+    remoteMini.srcObject = null;
+    remoteStream = null;
+  }
+}
+
+// create RTCPeerConnection & handlers
+function createPeer(){
+  const conf = {iceServers:[{urls:'stun:stun.l.google.com:19302'}]};
+  const p = new RTCPeerConnection(conf);
+  // add local tracks
+  if(localStream) localStream.getTracks().forEach(t=>p.addTrack(t, localStream));
+  p.ontrack = (ev)=>{ // remote media
+    remoteStream = ev.streams[0];
+    remoteMini.srcObject = remoteStream;
+  };
+  p.onicecandidate = (ev)=>{ if(ev.candidate) ws.send(JSON.stringify({type:'ice', room:roomId, candidate:ev.candidate})); };
+  p.ondatachannel = (ev)=>{ // if not offerer, this receives the datachannel
+    dc = ev.channel; setupDataChannel(dc);
+  };
+  return p;
+}
+
+function setupDataChannel(channel){
+  channel.onopen = ()=>{ logChat('System','Data channel open'); };
+  channel.onmessage = (e)=>{
+    try{
+      const obj = JSON.parse(e.data);
+      if(obj.type === 'chat') logChat('Partner', obj.text);
+      else if(obj.type === 'play'){
+        // sync commands: time, play or pause
+        if(obj.time != null) setCurrentTimeOnPlayer(obj.time);
+        if(obj.play) playPlayerLocal(false);
+        if(obj.pause) pausePlayerLocal(false);
+      }
+    }catch(err){ console.warn('DC msg parse',err) }
+  };
+}
+
+// chat send
+sendChat.addEventListener('click', ()=>{ const t=chatInput.value.trim(); if(!t) return; logChat('You', t); if(dc && dc.readyState==='open') dc.send(JSON.stringify({type:'chat', text:t})); chatInput.value=''; });
+chatInput.addEventListener('keydown', (e)=>{ if(e.key==='Enter') sendChat.click(); });
+
+// camera
+async function ensureLocalMedia(){
+  if(localStream) return;
+  try{
+    const s = await navigator.mediaDevices.getUserMedia({video:true,audio:true});
+    localStream = s;
+    localPreview.srcObject = s;
+    localMini.srcObject = s;
+    // if pc exists, add tracks
+    if(pc){
+      s.getTracks().forEach(t=>pc.addTrack(t,s));
+    }
+  }catch(e){ alert('Camera/mic access required: '+e.message); }
+}
+startCam.addEventListener('click', ensureLocalMedia);
+stopCam.addEventListener('click', ()=>{ if(localStream) { localStream.getTracks().forEach(t=>t.stop()); localStream=null; localPreview.srcObject=null; localMini.srcObject=null; } });
+
+// room create / copy
+createBtn.addEventListener('click', ()=>{
+  if(!ws || ws.readyState !== WebSocket.OPEN) connectWS();
+  // generate id
+  roomId = Math.random().toString(36).slice(2,10);
+  roomIdDisplay.textContent = roomId;
+  // notify server
+  setTimeout(()=>{ ws.send(JSON.stringify({type:'join', room:roomId})); isHost = true; logChat('System','Room created: '+roomId); }, 200);
+});
+copyLinkBtn.addEventListener('click', ()=>{
+  if(!roomId){ alert('Create or join a room first'); return; }
+  const url = window.location.origin + window.location.pathname + '?room=' + roomId;
+  navigator.clipboard?.writeText(url).then(()=>alert('Link copied'), ()=>alert('Copy failed'));
+});
+
+// auto-join if link param present
+(function tryAutoJoin(){
+  const params = new URLSearchParams(window.location.search);
+  const r = params.get('room');
+  if(r){
+    roomId = r;
+    roomIdDisplay.textContent = roomId;
+    if(!ws || ws.readyState !== WebSocket.OPEN) connectWS();
+    setTimeout(()=>{ ws.send(JSON.stringify({type:'join', room:roomId})); logChat('System','Joining room: '+roomId); }, 300);
+  }
+})();
+
+// load sample / clear / leave
+loadSample.addEventListener('click', ()=>{ videoUrlInput.value = 'https://sample-videos.com/video123/mp4/720/big_buck_bunny_720p_1mb.mp4'; loadVideo(); });
+clearChat.addEventListener('click', ()=>{ chatLog.innerHTML=''; });
+leaveBtn.addEventListener('click', ()=>{
+  if(ws) ws.send(JSON.stringify({type:'leave', room:roomId}));
+  if(pc) pc.close(); pc = null;
+  if(ws) ws.close(); ws = null;
+  roomId = ''; roomIdDisplay.textContent='(no room)'; logChat('System','You left the room');
+});
+
+// video load + player handling (MP4 or YouTube)
+loadBtn.addEventListener('click', loadVideo);
+function loadVideo(){
+  const url = videoUrlInput.value.trim();
+  if(!url) return alert('Paste a video or YouTube link');
+  emptyHint.style.display = 'none';
+  if(url.includes('youtube.com') || url.includes('youtu.be')){
+    // use YouTube
+    usingYouTube = true;
+    mp4player.style.display = 'none';
+    ytContainer.style.display = 'block';
+    if(window.YT && window.YT.Player){
+      initYouTubePlayer(url);
+    } else {
+      // load API and then init
+      const tag = document.createElement('script');
+      tag.src = "https://www.youtube.com/iframe_api";
+      document.body.appendChild(tag);
+      window.onYouTubeIframeAPIReady = ()=> initYouTubePlayer(url);
+    }
+  } else {
+    usingYouTube = false;
+    ytContainer.style.display = 'none';
+    mp4player.style.display = 'block';
+    mp4player.src = url;
+  }
+}
+
+// YouTube helpers
+function initYouTubePlayer(url){
+  const videoId = (function(){
+    const m = url.match(/(?:v=|\/)([0-9A-Za-z_-]{11})/);
+    return m ? m[1] : null;
+  })();
+  if(!videoId) return alert('Cannot parse YouTube ID');
+  ytContainer.innerHTML = ''; // clear
+  youtubePlayer = new YT.Player(ytContainer, {
+    height: '100%',
+    width: '100%',
+    videoId: videoId,
+    playerVars: { controls:1, modestbranding:1 },
+    events: {
+      onReady:()=>{ /* ready */ },
+      onStateChange: onYTStateChange
+    }
+  });
+}
+
+function onYTStateChange(e){
+  // when host triggers, we'll send play/pause commands via datachannel
+  // note: YT states: 1=playing,2=paused,0=ended
+  if(isHost && dc && dc.readyState==='open'){
+    if(e.data === 1){ // playing
+      const t = youtubePlayer.getCurrentTime();
+      dc.send(JSON.stringify({type:'play', play:true, time:t}));
+    } else if(e.data === 2){ // paused
+      const t = youtubePlayer.getCurrentTime();
+      dc.send(JSON.stringify({type:'play', pause:true, time:t}));
+    }
+  }
+}
+
+// play/pause buttons (host sends commands)
+playBtn.addEventListener('click', ()=>{ playPlayerLocal(true); });
+pauseBtn.addEventListener('click', ()=>{ pausePlayerLocal(true); });
+
+function playPlayerLocal(broadcast){
+  if(usingYouTube && youtubePlayer){
+    youtubePlayer.playVideo();
+  } else {
+    mp4player.play();
+  }
+  if(broadcast && isHost && dc && dc.readyState==='open'){
+    const time = getCurrentTimeFromPlayer();
+    dc.send(JSON.stringify({type:'play', play:true, time:time}));
+  }
+}
+function pausePlayerLocal(broadcast){
+  if(usingYouTube && youtubePlayer){
+    youtubePlayer.pauseVideo();
+  } else {
+    mp4player.pause();
+  }
+  if(broadcast && isHost && dc && dc.readyState==='open'){
+    const time = getCurrentTimeFromPlayer();
+    dc.send(JSON.stringify({type:'play', pause:true, time:time}));
+  }
+}
+function setCurrentTimeOnPlayer(t){
+  if(usingYouTube && youtubePlayer){ youtubePlayer.seekTo(t, true); }
+  else if(mp4player){ mp4player.currentTime = t; }
+}
+function getCurrentTimeFromPlayer(){
+  if(usingYouTube && youtubePlayer){ return youtubePlayer.getCurrentTime(); }
+  else if(mp4player){ return mp4player.currentTime || 0; }
+  return 0;
+}
+
+// when user seeks (mp4)
+mp4player.addEventListener('seeked', ()=>{
+  if(isHost && dc && dc.readyState==='open'){ dc.send(JSON.stringify({type:'play', time: mp4player.currentTime})); }
+});
+if(window.YT && window.YT.Player){
+  /* already loaded */
+} else {
+  // youtube API may load later, handled in loadVideo
+}
+
+// small UI helper to set room param on load/join
+window.addEventListener('load', ()=>{
+  // ensure ws connection open
+  connectWS();
+  // if URL param ?room=... present, auto-join handled earlier via connectWS and join
+});
+
+// Data: when someone joins the room, server will send "peers" message (count).
+// When we receive 'peer-ready', the peer already in room will createOffer (host).
+// Implementation of messages in server: join->server returns peers count and notifies others of join.
+
+async function ensureAndAddLocalStreamToPC(){
+  await ensureLocalMedia();
+  if(pc && localStream){
+    localStream.getTracks().forEach(t=>pc.addTrack(t, localStream));
+  }
+}
+
+// Handle receive of custom UI actions: when someone clicks join (manual)
+window.addEventListener('popstate', ()=>{}); // noop
+
+// Signaling: when we call connectWS we immediately send join if roomId already set.
+// The sequence is:
+// - Client A: create room -> join room (server sends peers:0)
+// - Client B: open link -> join (server sends peers:1) -> B sends 'ready' to server
+// - Server broadcasts 'peer-ready' to A -> A (already in room) creates offer (and datachannel) and sends 'offer'
+// - B receives 'offer', creates answer, sends back -> A sets remote desc -> ICE exchange continues
+
+// Leave page cleanup
+window.addEventListener('beforeunload', ()=>{
+  try{ if(ws) ws.send(JSON.stringify({type:'leave', room:roomId})); }catch(e){}
+});
+
+</script>
+</body>
+</html>
